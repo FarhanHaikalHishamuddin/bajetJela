@@ -1,16 +1,13 @@
 const STORAGE_KEY = 'bajetjela_state_v1';
 
 export const DEFAULT_COMMITMENTS = [
-  { id: 'rent', name: 'Room / Rent', amount: 500, paid: false },
-  { id: 'motor', name: 'Car / Motor', amount: 250, paid: false },
-  { id: 'parents', name: 'Parents', amount: 200, paid: false },
-  { id: 'telco', name: 'Phone & WiFi', amount: 60, paid: false },
+  { id: 'parking', name: 'Sewa Parking', amount: 120, paid: false },
 ];
 
 export const DEFAULT_BUCKETS = [
-  { id: 'transport', name: 'Transport', budget: 200, icon: 'fuel' },
-  { id: 'vape', name: 'Vape', budget: 80, icon: 'cloud' },
-  { id: 'haircut', name: 'Haircut', budget: 40, icon: 'scissors' },
+  { id: 'transport', name: 'Minyak & Tol', budget: 220, icon: 'fuel' },
+  { id: 'vape', name: 'Flavour Vape', budget: 70, icon: 'cloud' },
+  { id: 'haircut', name: 'Gunting Rambut', budget: 40, icon: 'scissors' },
 ];
 
 export const WALLET_CATEGORIES = [
@@ -20,15 +17,15 @@ export const WALLET_CATEGORIES = [
 
 export function createEmptyState() {
   return {
-    version: 1,
+    version: 2,
     onboarded: false,
     cycle: null,
     commitments: DEFAULT_COMMITMENTS.map((c) => ({ ...c })),
     buckets: DEFAULT_BUCKETS.map((b) => ({ ...b })),
     locks: {
-      asbAmount: 500,
+      asbAmount: 750,
       asbTransferred: false,
-      emergencyAmount: 200,
+      emergencyAmount: 112,
     },
     transactions: [],
   };

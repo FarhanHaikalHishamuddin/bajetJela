@@ -8,6 +8,7 @@ import {
   fmtRM,
   fmtShort,
   splitAmount,
+  suggestAutoSavings,
   calculateSavingsFirstPlan,
   computeMetrics,
 } from './engine.js';
@@ -26,12 +27,26 @@ let toastTimer = null;
 // Ephemeral drafts for sheets & setup
 let logDraft = { raw: '', category: 'food', note: '' };
 let setupDraft = {
-  balance: 2600,
+  balance: 2400,
   startDate: toLocalISO(),
-  paydayDate: addDays(toLocalISO(), 30),
-  asbAmount: state.locks?.asbAmount ?? 500,
-  emergencyAmount: state.locks?.emergencyAmount ?? 200,
+  paydayDate: addDays(toLocalISO(), 34),
+  autoMode: true,
+  asbAmount: state.locks?.asbAmount ?? 750,
+  emergencyAmount: state.locks?.emergencyAmount ?? 112,
 };
+
+function syncDraftWithAuto() {
+  if (!setupDraft.autoMode) return;
+  const s = suggestAutoSavings({
+    bankBalance: setupDraft.balance,
+    startDate: setupDraft.startDate,
+    paydayDate: setupDraft.paydayDate,
+    commitments: state.commitments,
+    buckets: state.buckets,
+  });
+  setupDraft.asbAmount = s.asb;
+  setupDraft.emergencyAmount = s.emergency;
+}
 
 const els = {
   toast: document.getElementById('toast'),
@@ -123,6 +138,7 @@ function switchTab(tab) {
 // ONBOARDING (FIRST PAYDAY SETUP)
 // ============================================================================
 function renderOnboarding() {
+  syncDraftWithAuto();
   const plan = calculateSavingsFirstPlan({
     bankBalance: setupDraft.balance,
     startDate: setupDraft.startDate,
@@ -134,6 +150,7 @@ function renderOnboarding() {
   });
 
   const activeDays = diffDays(setupDraft.startDate, setupDraft.paydayDate);
+  const asbPct = setupDraft.balance > 0 ? Math.round((setupDraft.asbAmount / setupDraft.balance) * 100) : 0;
 
   els.viewOnboarding.innerHTML = `
     <div style="padding-top: 8px;">
@@ -166,19 +183,25 @@ function renderOnboarding() {
       </div>
     </div>
 
-    <div class="grid-2">
-      <div class="card" style="padding: 10px 14px;">
-        <label class="label-muted" for="ob-asb">ASB Save</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="ob-asb" type="number" inputmode="decimal" step="50" value="${setupDraft.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
-        </div>
+    <div>
+      <div class="row-between mb-2">
+        <span class="label-muted">Savings <span id="ob-asb-pct" class="label-faint">${asbPct > 0 ? `· ${asbPct}% ASB` : ''}</span></span>
+        <button type="button" id="ob-auto-btn" class="seg-pill ${setupDraft.autoMode ? 'active' : ''}" style="border:1px solid var(--border);">Auto</button>
       </div>
-      <div class="card" style="padding: 10px 14px;">
-        <label class="label-muted" for="ob-emg">Emergency</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="ob-emg" type="number" inputmode="decimal" step="50" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+      <div class="grid-2">
+        <div class="card" style="padding: 10px 14px;">
+          <label class="label-muted" for="ob-asb">ASB</label>
+          <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+            <span class="label-faint">RM</span>
+            <input id="ob-asb" type="number" inputmode="decimal" step="50" value="${setupDraft.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+          </div>
+        </div>
+        <div class="card" style="padding: 10px 14px;">
+          <label class="label-muted" for="ob-emg">Buffer</label>
+          <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+            <span class="label-faint">RM</span>
+            <input id="ob-emg" type="number" inputmode="decimal" step="10" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+          </div>
         </div>
       </div>
     </div>
@@ -204,6 +227,11 @@ function renderOnboarding() {
     });
     const sum = document.getElementById('ob-summary');
     const btn = document.getElementById('ob-start-btn');
+    const pctEl = document.getElementById('ob-asb-pct');
+    const autoBtn = document.getElementById('ob-auto-btn');
+    const pctVal = setupDraft.balance > 0 ? Math.round((setupDraft.asbAmount / setupDraft.balance) * 100) : 0;
+    if (pctEl) pctEl.textContent = pctVal > 0 ? `· ${pctVal}% ASB` : '';
+    if (autoBtn) autoBtn.classList.toggle('active', setupDraft.autoMode);
     if (sum) {
       sum.innerHTML = renderPlanBreakdownRows(p);
       bindBreakdownEditButtons(sum);
@@ -269,22 +297,38 @@ function bindPaydayFormHandlers(prefix, onUpdate) {
   const dateEl = document.getElementById(`${prefix}-payday-date`);
   const asbEl = document.getElementById(`${prefix}-asb`);
   const emgEl = document.getElementById(`${prefix}-emg`);
+  const autoBtn = document.getElementById(`${prefix}-auto-btn`);
 
   balEl?.addEventListener('input', () => {
     setupDraft.balance = parseFloat(balEl.value) || 0;
+    if (setupDraft.autoMode) {
+      syncDraftWithAuto();
+      if (asbEl) asbEl.value = setupDraft.asbAmount;
+      if (emgEl) emgEl.value = setupDraft.emergencyAmount;
+    }
     onUpdate();
   });
   asbEl?.addEventListener('input', () => {
-    setupDraft.asbAmount = parseFloat(asbEl.value) || 0;
+    setupDraft.autoMode = false;
+    setupDraft.asbAmount = Math.max(0, parseFloat(asbEl.value) || 0);
     onUpdate();
   });
   emgEl?.addEventListener('input', () => {
-    setupDraft.emergencyAmount = parseFloat(emgEl.value) || 0;
+    setupDraft.autoMode = false;
+    setupDraft.emergencyAmount = Math.max(0, parseFloat(emgEl.value) || 0);
+    onUpdate();
+  });
+  autoBtn?.addEventListener('click', () => {
+    setupDraft.autoMode = true;
+    syncDraftWithAuto();
+    if (asbEl) asbEl.value = setupDraft.asbAmount;
+    if (emgEl) emgEl.value = setupDraft.emergencyAmount;
     onUpdate();
   });
   dateEl?.addEventListener('change', () => {
     if (dateEl.value && diffDays(setupDraft.startDate, dateEl.value) >= 1) {
       setupDraft.paydayDate = dateEl.value;
+      syncDraftWithAuto();
       if (prefix === 'ob') renderOnboarding();
       else renderPaydaySheetContent();
     }
@@ -294,6 +338,7 @@ function bindPaydayFormHandlers(prefix, onUpdate) {
     btn.addEventListener('click', () => {
       const d = Number(btn.dataset[`${prefix}Days`]);
       setupDraft.paydayDate = addDays(setupDraft.startDate, d);
+      syncDraftWithAuto();
       if (prefix === 'ob') renderOnboarding();
       else renderPaydaySheetContent();
     });
@@ -549,7 +594,10 @@ function renderVault(m) {
           .join('');
 
   els.viewVault.innerHTML = `
-    <div class="label-muted">CIMB Vault</div>
+    <div class="row-between">
+      <span class="label-muted">CIMB Vault</span>
+      <button type="button" class="pill-btn" id="btn-adjust-vault">Adjust</button>
+    </div>
 
     <div>
       <div class="hero-figure">
@@ -589,6 +637,7 @@ function renderVault(m) {
     <div>
       <div class="sec-head">
         <span class="label-muted">Savings Locks</span>
+        <button type="button" class="sec-action" id="btn-edit-savings">Edit</button>
       </div>
       <div class="list-card">
         <div class="list-row">
@@ -601,7 +650,7 @@ function renderVault(m) {
           <button type="button" id="btn-toggle-asb" class="ios-switch ${state.locks.asbTransferred ? 'on' : ''}" aria-label="ASB Transferred"></button>
         </div>
         <div class="list-row">
-          <span style="font-size:14px; font-weight:500;">Emergency</span>
+          <span style="font-size:14px; font-weight:500;">Buffer / Emergency</span>
           <span class="num" style="font-size:14px; font-weight:600;">${fmtShort(state.locks.emergencyAmount)}</span>
         </div>
       </div>
@@ -623,6 +672,8 @@ function renderVault(m) {
     btn.addEventListener('click', () => openLogSheet(btn.dataset.bucketLog));
   });
   document.getElementById('btn-toggle-asb')?.addEventListener('click', toggleASB);
+  document.getElementById('btn-adjust-vault')?.addEventListener('click', () => openAdjustVaultSheet('sync'));
+  document.getElementById('btn-edit-savings')?.addEventListener('click', openSavingsSheet);
   document.getElementById('btn-edit-bills')?.addEventListener('click', () => openCommitmentsSheet(false));
   document.getElementById('btn-edit-buckets')?.addEventListener('click', () => openBucketsSheet(false));
 }
@@ -1038,16 +1089,19 @@ function openTopUpSheet() {
 // ============================================================================
 function openPaydaySheet() {
   setupDraft = {
-    balance: state.cycle?.startingBalance || 2600,
+    balance: state.cycle?.startingBalance || 2400,
     startDate: toLocalISO(),
-    paydayDate: addDays(toLocalISO(), state.cycle?.totalDays || 30),
-    asbAmount: state.locks?.asbAmount ?? 500,
-    emergencyAmount: state.locks?.emergencyAmount ?? 200,
+    paydayDate: addDays(toLocalISO(), state.cycle?.totalDays || 34),
+    autoMode: true,
+    asbAmount: state.locks?.asbAmount ?? 750,
+    emergencyAmount: state.locks?.emergencyAmount ?? 112,
   };
+  syncDraftWithAuto();
   renderPaydaySheetContent();
 }
 
 function renderPaydaySheetContent() {
+  syncDraftWithAuto();
   const plan = calculateSavingsFirstPlan({
     bankBalance: setupDraft.balance,
     startDate: setupDraft.startDate,
@@ -1059,6 +1113,7 @@ function renderPaydaySheetContent() {
   });
 
   const activeDays = diffDays(setupDraft.startDate, setupDraft.paydayDate);
+  const asbPct = setupDraft.balance > 0 ? Math.round((setupDraft.asbAmount / setupDraft.balance) * 100) : 0;
 
   const html = `
     <div class="row-between mb-4">
@@ -1091,19 +1146,25 @@ function renderPaydaySheetContent() {
       </div>
     </div>
 
-    <div class="grid-2 mt-4">
-      <div class="card" style="padding: 10px 14px;">
-        <label class="label-muted" for="pd-asb">ASB Save</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="pd-asb" type="number" inputmode="decimal" step="50" value="${setupDraft.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
-        </div>
+    <div class="mt-4">
+      <div class="row-between mb-2">
+        <span class="label-muted">Savings <span id="pd-asb-pct" class="label-faint">${asbPct > 0 ? `· ${asbPct}% ASB` : ''}</span></span>
+        <button type="button" id="pd-auto-btn" class="seg-pill ${setupDraft.autoMode ? 'active' : ''}" style="border:1px solid var(--border);">Auto</button>
       </div>
-      <div class="card" style="padding: 10px 14px;">
-        <label class="label-muted" for="pd-emg">Emergency</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="pd-emg" type="number" inputmode="decimal" step="50" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+      <div class="grid-2">
+        <div class="card" style="padding: 10px 14px;">
+          <label class="label-muted" for="pd-asb">ASB</label>
+          <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+            <span class="label-faint">RM</span>
+            <input id="pd-asb" type="number" inputmode="decimal" step="50" value="${setupDraft.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+          </div>
+        </div>
+        <div class="card" style="padding: 10px 14px;">
+          <label class="label-muted" for="pd-emg">Buffer</label>
+          <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+            <span class="label-faint">RM</span>
+            <input id="pd-emg" type="number" inputmode="decimal" step="10" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
+          </div>
         </div>
       </div>
     </div>
@@ -1136,6 +1197,11 @@ function renderPaydaySheetContent() {
     });
     const sum = document.getElementById('pd-summary');
     const btn = document.getElementById('pd-start-btn');
+    const pctEl = document.getElementById('pd-asb-pct');
+    const autoBtn = document.getElementById('pd-auto-btn');
+    const pctVal = setupDraft.balance > 0 ? Math.round((setupDraft.asbAmount / setupDraft.balance) * 100) : 0;
+    if (pctEl) pctEl.textContent = pctVal > 0 ? `· ${pctVal}% ASB` : '';
+    if (autoBtn) autoBtn.classList.toggle('active', setupDraft.autoMode);
     if (sum) {
       sum.innerHTML = renderPlanBreakdownRows(p);
       bindBreakdownEditButtons(sum, true);
@@ -1145,6 +1211,180 @@ function renderPaydaySheetContent() {
 
   bindBreakdownEditButtons(els.sheetPanel, true);
   document.getElementById('pd-start-btn')?.addEventListener('click', commitNewCycle);
+}
+
+// ============================================================================
+// SHEET: EDIT SAVINGS (MID-CYCLE)
+// ============================================================================
+function openSavingsSheet() {
+  const html = `
+    <div class="row-between mb-4">
+      <span style="font-size:15px; font-weight:600;">Edit Savings</span>
+      <button type="button" class="label-muted" id="sheet-close-btn">Close</button>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" style="padding: 12px 14px;">
+        <label class="label-muted" for="ed-asb">ASB</label>
+        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+          <span class="label-faint">RM</span>
+          <input id="ed-asb" type="number" inputmode="decimal" step="50" value="${state.locks.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:20px; font-weight:600;" />
+        </div>
+      </div>
+      <div class="card" style="padding: 12px 14px;">
+        <label class="label-muted" for="ed-emg">Buffer</label>
+        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
+          <span class="label-faint">RM</span>
+          <input id="ed-emg" type="number" inputmode="decimal" step="10" value="${state.locks.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:20px; font-weight:600;" />
+        </div>
+      </div>
+    </div>
+
+    <button type="button" id="btn-save-locks" class="btn-primary mt-5">Save</button>
+  `;
+
+  openSheet('savings', html);
+  document.getElementById('sheet-close-btn')?.addEventListener('click', closeSheet);
+  document.getElementById('btn-save-locks')?.addEventListener('click', () => {
+    state.locks.asbAmount = Math.max(0, parseFloat(document.getElementById('ed-asb').value) || 0);
+    state.locks.emergencyAmount = Math.max(0, parseFloat(document.getElementById('ed-emg').value) || 0);
+    persist();
+    closeSheet();
+    render();
+    showToast('Savings Updated', `ASB ${fmtShort(state.locks.asbAmount)} · Buffer ${fmtShort(state.locks.emergencyAmount)}`);
+  });
+}
+
+// ============================================================================
+// SHEET: ADJUST CIMB / ADD EXTRA CASH
+// ============================================================================
+function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
+  const m = computeMetrics(state);
+  if (!m) return;
+
+  const isSync = mode === 'sync';
+  const html = `
+    <div class="row-between mb-4">
+      <div class="seg-pills">
+        <button type="button" class="seg-pill ${isSync ? 'active' : ''}" id="adj-tab-sync">Sync CIMB</button>
+        <button type="button" class="seg-pill ${!isSync ? 'active' : ''}" id="adj-tab-add">Add Cash</button>
+      </div>
+      <button type="button" class="label-muted" id="sheet-close-btn">Close</button>
+    </div>
+
+    ${
+      isSync
+        ? `
+      <div class="row-between mb-3" style="font-size:13px;">
+        <span class="label-muted">Expected CIMB</span>
+        <span class="num" style="font-weight:600;">${fmtRM(m.expectedCimb)}</span>
+      </div>
+      <div class="input-box">
+        <span class="label-faint" style="font-size:15px;">RM</span>
+        <input id="adj-cimb-actual" type="number" inputmode="decimal" step="1" placeholder="${m.expectedCimb.toFixed(2)}" class="num" />
+      </div>
+      <div id="adj-cimb-diff" class="row-between mt-3 label-muted" style="min-height:18px;"></div>
+      <button type="button" id="btn-apply-cimb" class="btn-primary mt-5">Update Balance</button>
+    `
+        : `
+      <div class="label-muted mb-2">Extra money in</div>
+      <div class="input-box">
+        <span class="label-faint" style="font-size:15px;">RM</span>
+        <input id="adj-add-amt" type="number" inputmode="decimal" step="10" placeholder="0.00" class="num" />
+      </div>
+      <div class="mt-4">
+        <div class="label-muted mb-2">Put into</div>
+        <div class="pills-wrap" style="justify-content:flex-start;">
+          ${[
+            { id: 'emergency', label: 'Buffer' },
+            { id: 'asb', label: 'ASB' },
+            { id: 'wallet', label: 'TnG Week' },
+          ]
+            .map(
+              (d) => `
+            <button type="button" class="cat-pill ${dest === d.id ? 'active' : ''}" data-add-dest="${d.id}">${d.label}</button>
+          `
+            )
+            .join('')}
+        </div>
+      </div>
+      <button type="button" id="btn-apply-add" class="btn-primary mt-5">Add Money</button>
+    `
+    }
+  `;
+
+  if (activeSheet === 'adjust-vault') {
+    els.sheetPanel.innerHTML = `<div class="sheet-handle"></div>${html}`;
+  } else {
+    openSheet('adjust-vault', html);
+  }
+
+  document.getElementById('sheet-close-btn')?.addEventListener('click', closeSheet);
+  document.getElementById('adj-tab-sync')?.addEventListener('click', () => openAdjustVaultSheet('sync', dest));
+  document.getElementById('adj-tab-add')?.addEventListener('click', () => openAdjustVaultSheet('add', dest));
+
+  if (isSync) {
+    const inp = document.getElementById('adj-cimb-actual');
+    const diffBox = document.getElementById('adj-cimb-diff');
+    setTimeout(() => inp?.focus(), 50);
+
+    inp?.addEventListener('input', () => {
+      const actual = parseFloat(inp.value);
+      if (Number.isNaN(actual)) {
+        diffBox.innerHTML = '';
+        return;
+      }
+      const diff = +(actual - m.expectedCimb).toFixed(2);
+      const nextBuf = +(state.locks.emergencyAmount + diff).toFixed(2);
+      if (Math.abs(diff) < 0.01) {
+        diffBox.innerHTML = `<span>Difference</span><strong class="text-safe">RM 0.00</strong>`;
+      } else if (diff > 0) {
+        diffBox.innerHTML = `<span>Buffer +${fmtRM(diff)}</span><strong class="text-safe num">${fmtRM(nextBuf)}</strong>`;
+      } else {
+        diffBox.innerHTML = `<span>Buffer ${fmtRM(diff)}</span><strong class="text-warn num">${fmtRM(Math.max(0, nextBuf))}</strong>`;
+      }
+    });
+
+    document.getElementById('btn-apply-cimb')?.addEventListener('click', () => {
+      const actual = parseFloat(inp.value);
+      if (Number.isNaN(actual)) return;
+      const diff = +(actual - m.expectedCimb).toFixed(2);
+      state.locks.emergencyAmount = Math.max(0, +(state.locks.emergencyAmount + diff).toFixed(2));
+      persist();
+      closeSheet();
+      render();
+      showToast('CIMB Synced', `Buffer now ${fmtShort(state.locks.emergencyAmount)}`);
+    });
+  } else {
+    const inp = document.getElementById('adj-add-amt');
+    setTimeout(() => inp?.focus(), 50);
+
+    els.sheetPanel.querySelectorAll('[data-add-dest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const curVal = inp?.value || '';
+        openAdjustVaultSheet('add', btn.dataset.addDest);
+        const newInp = document.getElementById('adj-add-amt');
+        if (newInp && curVal) newInp.value = curVal;
+      });
+    });
+
+    document.getElementById('btn-apply-add')?.addEventListener('click', () => {
+      const amt = parseFloat(inp.value);
+      if (!amt || amt <= 0) return;
+      if (dest === 'emergency') {
+        state.locks.emergencyAmount = +(state.locks.emergencyAmount + amt).toFixed(2);
+      } else if (dest === 'asb') {
+        state.locks.asbAmount = +(state.locks.asbAmount + amt).toFixed(2);
+      } else if (dest === 'wallet') {
+        const w = state.cycle.weeks[state.cycle.activeWeekIndex];
+        if (w) w.budget = +(w.budget + amt).toFixed(2);
+      }
+      persist();
+      closeSheet();
+      render();
+      showToast('Added', `+${fmtShort(amt)}`);
+    });
+  }
 }
 
 // ============================================================================

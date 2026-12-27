@@ -72,6 +72,42 @@ export function splitAmount(val) {
 }
 
 /**
+ * Smart Auto-Split suggestion from Bank Balance + Runway Days.
+ * Deducts Commitments & Buckets first, allocates a clean whole-ringgit daily TnG rate,
+ * rounds ASB neatly to RM 50, and puts the exact odd remainder into Emergency Buffer.
+ */
+export function suggestAutoSavings({
+  bankBalance,
+  startDate,
+  paydayDate,
+  commitments,
+  buckets,
+}) {
+  const balance = Math.max(0, Number(bankBalance) || 0);
+  const totalDays = Math.max(1, diffDays(startDate, paydayDate));
+  const billsTotal = commitments.reduce((s, b) => s + Math.max(0, Number(b.amount) || 0), 0);
+  const bucketsTotal = buckets.reduce((s, b) => s + Math.max(0, Number(b.budget) || 0), 0);
+  const freePool = Math.max(0, +(balance - billsTotal - bucketsTotal).toFixed(2));
+
+  if (freePool <= 0) {
+    return { asb: 0, emergency: 0 };
+  }
+
+  const rawDaily = (freePool * 0.56) / totalDays;
+  const cleanDaily = Math.floor(rawDaily);
+  if (cleanDaily < 1) {
+    return { asb: 0, emergency: 0 };
+  }
+
+  const dailyTotal = Math.min(freePool, cleanDaily * totalDays);
+  const savingsTotal = Math.max(0, +(freePool - dailyTotal).toFixed(2));
+  const asb = savingsTotal >= 50 ? Math.floor((savingsTotal * 0.88) / 50) * 50 : 0;
+  const emergency = Math.max(0, +(savingsTotal - asb).toFixed(2));
+
+  return { asb, emergency };
+}
+
+/**
  * Savings-First Payday Planner
  * Locks Commitments + Savings (ASB & Emergency) + Sinking Buckets first,
  * then divides the remainder cleanly across the runway days.
