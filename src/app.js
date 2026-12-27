@@ -607,10 +607,7 @@ function renderVault(m) {
         <span class="hero-dec num" style="font-size:20px;">.${bal.dec}</span>
       </div>
 
-      <div class="mt-2 ${m.bufferAmount < 0 ? 'text-warn' : 'text-safe'} num" style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500;">
-        ${icon('lock', 13)}
-        <span>Min Balance ${fmtShort(m.minBalance)}${m.bufferAmount < 0 ? ` · Short ${fmtShort(Math.abs(m.bufferAmount))}` : ''}</span>
-      </div>
+      ${m.bufferAmount < 0 ? `<div class="mt-2 text-warn num" style="font-size:13px; font-weight:500;">Short ${fmtShort(Math.abs(m.bufferAmount))}</div>` : ''}
 
       <div class="stacked-bar mt-4">
         ${m.unpaidBills > 0 ? `<div class="stacked-seg" style="width:${pBills}%; background:var(--warn);"></div>` : ''}
@@ -770,7 +767,7 @@ function toggleBill(id) {
   bill.paid = !bill.paid;
   persist();
   render();
-  showToast(bill.paid ? `${bill.name} Paid` : `${bill.name} Unpaid`, bill.paid ? `Min Balance -${fmtShort(bill.amount)}` : `Min Balance +${fmtShort(bill.amount)}`);
+  showToast(bill.paid ? `${bill.name} Paid` : `${bill.name} Unpaid`, bill.paid ? `-${fmtShort(bill.amount)}` : `+${fmtShort(bill.amount)}`);
 }
 
 function toggleASB() {
@@ -779,7 +776,7 @@ function toggleASB() {
   render();
   showToast(
     state.locks.asbTransferred ? 'ASB Transferred' : 'ASB Locked',
-    state.locks.asbTransferred ? `Min Balance -${fmtShort(state.locks.asbAmount)}` : `Min Balance +${fmtShort(state.locks.asbAmount)}`
+    state.locks.asbTransferred ? `-${fmtShort(state.locks.asbAmount)}` : `+${fmtShort(state.locks.asbAmount)}`
   );
 }
 

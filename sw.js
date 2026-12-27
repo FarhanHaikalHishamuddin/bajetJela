@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bajetjela-v4';
+const CACHE_NAME = 'bajetjela-v5';
 const ASSETS = [
   './',
   './index.html',
