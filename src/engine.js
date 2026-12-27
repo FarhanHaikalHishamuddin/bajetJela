@@ -296,13 +296,21 @@ export function computeMetrics(state, today = toLocalISO()) {
 
   const topUpDue = Boolean(nextWeek && today > activeWeek.endDate);
 
-  // Vault calculations
+  // Vault calculations (Conservation of cash: real CIMB balance never increases when adding a bill)
   const unpaidBills = commitments
     .filter((b) => !b.paid)
     .reduce((s, b) => s + b.amount, 0);
 
+  const paidBills = commitments
+    .filter((b) => b.paid)
+    .reduce((s, b) => s + b.amount, 0);
+
   const asbInBank = locks.asbTransferred ? 0 : locks.asbAmount;
-  const lockedInBank = +(asbInBank + locks.emergencyAmount).toFixed(2);
+  const asbOut = locks.asbTransferred ? locks.asbAmount : 0;
+
+  const fundedTopUps = cycle.weeks
+    .filter((w) => w.funded)
+    .reduce((s, w) => s + w.scheduledAmount, 0);
 
   const reservedTopUps = cycle.weeks
     .filter((w) => !w.funded)
@@ -320,9 +328,24 @@ export function computeMetrics(state, today = toLocalISO()) {
     };
   });
 
+  const vaultSpent = +transactions
+    .filter((t) => t.target === 'vault')
+    .reduce((s, t) => s + t.amount, 0)
+    .toFixed(2);
+
   const bucketsRemaining = +bucketStats.reduce((s, b) => s + b.remaining, 0).toFixed(2);
-  const expectedCimb = +(unpaidBills + lockedInBank + reservedTopUps + bucketsRemaining).toFixed(2);
-  const protectedFloor = +(unpaidBills + lockedInBank + reservedTopUps).toFixed(2);
+
+  // Real CIMB cash = Starting Bank Balance + adjustments - real outflows
+  const hasStarting = typeof cycle.startingBalance === 'number' && !Number.isNaN(cycle.startingBalance);
+  const vaultExtra = Number(cycle.vaultExtra) || 0;
+  const expectedCimb = hasStarting
+    ? +(cycle.startingBalance + vaultExtra - fundedTopUps - paidBills - asbOut - vaultSpent).toFixed(2)
+    : +(unpaidBills + asbInBank + (locks.emergencyAmount || 0) + reservedTopUps + bucketsRemaining).toFixed(2);
+
+  // Buffer is the true remaining cash in CIMB after Bills, ASB, Future Top-Ups, and Buckets
+  const bufferAmount = +(expectedCimb - (unpaidBills + asbInBank + reservedTopUps + bucketsRemaining)).toFixed(2);
+  const lockedInBank = +(asbInBank + Math.max(0, bufferAmount)).toFixed(2);
+  const minBalance = +(unpaidBills + asbInBank + Math.max(0, bufferAmount) + reservedTopUps).toFixed(2);
 
   return {
     today,
@@ -344,11 +367,13 @@ export function computeMetrics(state, today = toLocalISO()) {
     rolloverDelta,
     futureDailyEstimate,
     unpaidBills: +unpaidBills.toFixed(2),
+    asbInBank: +asbInBank.toFixed(2),
+    bufferAmount,
     lockedInBank,
     reservedTopUps: +reservedTopUps.toFixed(2),
     bucketStats,
     bucketsRemaining,
     expectedCimb,
-    protectedFloor,
+    minBalance,
   };
 }

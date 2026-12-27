@@ -364,6 +364,7 @@ function commitNewCycle() {
     paydayDate: plan.paydayDate,
     totalDays: plan.totalDays,
     startingBalance: plan.balance,
+    vaultExtra: 0,
     baselineDaily: plan.baselineDaily,
     activeWeekIndex: 0,
     weeks: plan.weeks,
@@ -543,7 +544,7 @@ function renderToday(m) {
 // ============================================================================
 function renderVault(m) {
   const bal = splitAmount(m.expectedCimb);
-  const total = Math.max(1, m.expectedCimb);
+  const total = Math.max(1, m.expectedCimb, m.unpaidBills + m.lockedInBank + m.reservedTopUps + m.bucketsRemaining);
   const pBills = (m.unpaidBills / total) * 100;
   const pLock = (m.lockedInBank / total) * 100;
   const pTop = (m.reservedTopUps / total) * 100;
@@ -606,9 +607,9 @@ function renderVault(m) {
         <span class="hero-dec num" style="font-size:20px;">.${bal.dec}</span>
       </div>
 
-      <div class="mt-2 text-safe num" style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500;">
+      <div class="mt-2 ${m.bufferAmount < 0 ? 'text-warn' : 'text-safe'} num" style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:500;">
         ${icon('lock', 13)}
-        <span>Floor ${fmtShort(m.protectedFloor)}</span>
+        <span>Min Balance ${fmtShort(m.minBalance)}${m.bufferAmount < 0 ? ` · Short ${fmtShort(Math.abs(m.bufferAmount))}` : ''}</span>
       </div>
 
       <div class="stacked-bar mt-4">
@@ -651,7 +652,7 @@ function renderVault(m) {
         </div>
         <div class="list-row">
           <span style="font-size:14px; font-weight:500;">Buffer / Emergency</span>
-          <span class="num" style="font-size:14px; font-weight:600;">${fmtShort(state.locks.emergencyAmount)}</span>
+          <span class="num ${m.bufferAmount < 0 ? 'text-warn' : ''}" style="font-size:14px; font-weight:600;">${m.bufferAmount < 0 ? `Short ${fmtShort(Math.abs(m.bufferAmount))}` : fmtShort(m.bufferAmount)}</span>
         </div>
       </div>
     </div>
@@ -769,7 +770,7 @@ function toggleBill(id) {
   bill.paid = !bill.paid;
   persist();
   render();
-  showToast(bill.paid ? `${bill.name} Paid` : `${bill.name} Unpaid`, bill.paid ? `Floor -${fmtShort(bill.amount)}` : `Floor +${fmtShort(bill.amount)}`);
+  showToast(bill.paid ? `${bill.name} Paid` : `${bill.name} Unpaid`, bill.paid ? `Min Balance -${fmtShort(bill.amount)}` : `Min Balance +${fmtShort(bill.amount)}`);
 }
 
 function toggleASB() {
@@ -778,7 +779,7 @@ function toggleASB() {
   render();
   showToast(
     state.locks.asbTransferred ? 'ASB Transferred' : 'ASB Locked',
-    state.locks.asbTransferred ? `Floor -${fmtShort(state.locks.asbAmount)}` : `Floor +${fmtShort(state.locks.asbAmount)}`
+    state.locks.asbTransferred ? `Min Balance -${fmtShort(state.locks.asbAmount)}` : `Min Balance +${fmtShort(state.locks.asbAmount)}`
   );
 }
 
@@ -1217,27 +1218,23 @@ function renderPaydaySheetContent() {
 // SHEET: EDIT SAVINGS (MID-CYCLE)
 // ============================================================================
 function openSavingsSheet() {
+  const m = computeMetrics(state);
+  if (!m) return;
+
   const html = `
     <div class="row-between mb-4">
-      <span style="font-size:15px; font-weight:600;">Edit Savings</span>
+      <span style="font-size:15px; font-weight:600;">Edit ASB Target</span>
       <button type="button" class="label-muted" id="sheet-close-btn">Close</button>
     </div>
 
-    <div class="grid-2">
-      <div class="card" style="padding: 12px 14px;">
-        <label class="label-muted" for="ed-asb">ASB</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="ed-asb" type="number" inputmode="decimal" step="50" value="${state.locks.asbAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:20px; font-weight:600;" />
-        </div>
-      </div>
-      <div class="card" style="padding: 12px 14px;">
-        <label class="label-muted" for="ed-emg">Buffer</label>
-        <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
-          <span class="label-faint">RM</span>
-          <input id="ed-emg" type="number" inputmode="decimal" step="10" value="${state.locks.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:20px; font-weight:600;" />
-        </div>
-      </div>
+    <div class="input-box">
+      <span class="label-faint" style="font-size:15px;">RM</span>
+      <input id="ed-asb" type="number" inputmode="decimal" step="50" value="${state.locks.asbAmount}" class="num" />
+    </div>
+
+    <div id="ed-asb-preview" class="row-between mt-3 label-muted num">
+      <span>Buffer left in CIMB</span>
+      <strong class="${m.bufferAmount < 0 ? 'text-warn' : ''}">${m.bufferAmount < 0 ? `Short ${fmtShort(Math.abs(m.bufferAmount))}` : fmtShort(m.bufferAmount)}</strong>
     </div>
 
     <button type="button" id="btn-save-locks" class="btn-primary mt-5">Save</button>
@@ -1245,13 +1242,26 @@ function openSavingsSheet() {
 
   openSheet('savings', html);
   document.getElementById('sheet-close-btn')?.addEventListener('click', closeSheet);
+
+  const inp = document.getElementById('ed-asb');
+  const prev = document.getElementById('ed-asb-preview');
+  inp?.addEventListener('input', () => {
+    const nextAsb = Math.max(0, parseFloat(inp.value) || 0);
+    const delta = state.locks.asbTransferred ? 0 : nextAsb - state.locks.asbAmount;
+    const nextBuf = +(m.bufferAmount - delta).toFixed(2);
+    prev.innerHTML = `
+      <span>Buffer left in CIMB</span>
+      <strong class="${nextBuf < 0 ? 'text-warn' : 'text-safe'}">${nextBuf < 0 ? `Short ${fmtShort(Math.abs(nextBuf))}` : fmtShort(nextBuf)}</strong>
+    `;
+  });
+
   document.getElementById('btn-save-locks')?.addEventListener('click', () => {
-    state.locks.asbAmount = Math.max(0, parseFloat(document.getElementById('ed-asb').value) || 0);
-    state.locks.emergencyAmount = Math.max(0, parseFloat(document.getElementById('ed-emg').value) || 0);
+    const nextAsb = Math.max(0, parseFloat(inp.value) || 0);
+    state.locks.asbAmount = nextAsb;
     persist();
     closeSheet();
     render();
-    showToast('Savings Updated', `ASB ${fmtShort(state.locks.asbAmount)} · Buffer ${fmtShort(state.locks.emergencyAmount)}`);
+    showToast('ASB Updated', fmtShort(nextAsb));
   });
 }
 
@@ -1335,13 +1345,13 @@ function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
         return;
       }
       const diff = +(actual - m.expectedCimb).toFixed(2);
-      const nextBuf = +(state.locks.emergencyAmount + diff).toFixed(2);
+      const nextBuf = +(m.bufferAmount + diff).toFixed(2);
       if (Math.abs(diff) < 0.01) {
         diffBox.innerHTML = `<span>Difference</span><strong class="text-safe">RM 0.00</strong>`;
       } else if (diff > 0) {
         diffBox.innerHTML = `<span>Buffer +${fmtRM(diff)}</span><strong class="text-safe num">${fmtRM(nextBuf)}</strong>`;
       } else {
-        diffBox.innerHTML = `<span>Buffer ${fmtRM(diff)}</span><strong class="text-warn num">${fmtRM(Math.max(0, nextBuf))}</strong>`;
+        diffBox.innerHTML = `<span>Buffer ${fmtRM(diff)}</span><strong class="text-warn num">${nextBuf < 0 ? `Short ${fmtRM(Math.abs(nextBuf))}` : fmtRM(nextBuf)}</strong>`;
       }
     });
 
@@ -1349,11 +1359,11 @@ function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
       const actual = parseFloat(inp.value);
       if (Number.isNaN(actual)) return;
       const diff = +(actual - m.expectedCimb).toFixed(2);
-      state.locks.emergencyAmount = Math.max(0, +(state.locks.emergencyAmount + diff).toFixed(2));
+      state.cycle.vaultExtra = +((state.cycle.vaultExtra || 0) + diff).toFixed(2);
       persist();
       closeSheet();
       render();
-      showToast('CIMB Synced', `Buffer now ${fmtShort(state.locks.emergencyAmount)}`);
+      showToast('CIMB Synced', fmtRM(actual));
     });
   } else {
     const inp = document.getElementById('adj-add-amt');
@@ -1372,8 +1382,9 @@ function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
       const amt = parseFloat(inp.value);
       if (!amt || amt <= 0) return;
       if (dest === 'emergency') {
-        state.locks.emergencyAmount = +(state.locks.emergencyAmount + amt).toFixed(2);
+        state.cycle.vaultExtra = +((state.cycle.vaultExtra || 0) + amt).toFixed(2);
       } else if (dest === 'asb') {
+        state.cycle.vaultExtra = +((state.cycle.vaultExtra || 0) + amt).toFixed(2);
         state.locks.asbAmount = +(state.locks.asbAmount + amt).toFixed(2);
       } else if (dest === 'wallet') {
         const w = state.cycle.weeks[state.cycle.activeWeekIndex];
