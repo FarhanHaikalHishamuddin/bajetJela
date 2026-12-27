@@ -197,7 +197,7 @@ function renderOnboarding() {
           </div>
         </div>
         <div class="card" style="padding: 10px 14px;">
-          <label class="label-muted" for="ob-emg">Buffer</label>
+          <label class="label-muted" for="ob-emg">Emergency</label>
           <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
             <span class="label-faint">RM</span>
             <input id="ob-emg" type="number" inputmode="decimal" step="10" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
@@ -651,7 +651,7 @@ function renderVault(m) {
           <button type="button" id="btn-toggle-asb" class="ios-switch ${state.locks.asbTransferred ? 'on' : ''}" aria-label="ASB Transferred"></button>
         </div>
         <div class="list-row">
-          <span style="font-size:14px; font-weight:500;">Buffer / Emergency</span>
+          <span style="font-size:14px; font-weight:500;">Emergency</span>
           <span class="num ${m.bufferAmount < 0 ? 'text-warn' : ''}" style="font-size:14px; font-weight:600;">${m.bufferAmount < 0 ? `Short ${fmtShort(Math.abs(m.bufferAmount))}` : fmtShort(m.bufferAmount)}</span>
         </div>
       </div>
@@ -1161,7 +1161,7 @@ function renderPaydaySheetContent() {
           </div>
         </div>
         <div class="card" style="padding: 10px 14px;">
-          <label class="label-muted" for="pd-emg">Buffer</label>
+          <label class="label-muted" for="pd-emg">Emergency</label>
           <div style="display:flex; align-items:baseline; gap:4px; margin-top:4px;">
             <span class="label-faint">RM</span>
             <input id="pd-emg" type="number" inputmode="decimal" step="10" value="${setupDraft.emergencyAmount}" class="num" style="width:100%; border:none; outline:none; background:transparent; font-size:17px; font-weight:600;" />
@@ -1233,7 +1233,7 @@ function openSavingsSheet() {
     </div>
 
     <div id="ed-asb-preview" class="row-between mt-3 label-muted num">
-      <span>Buffer left in CIMB</span>
+      <span>Emergency left in CIMB</span>
       <strong class="${m.bufferAmount < 0 ? 'text-warn' : ''}">${m.bufferAmount < 0 ? `Short ${fmtShort(Math.abs(m.bufferAmount))}` : fmtShort(m.bufferAmount)}</strong>
     </div>
 
@@ -1250,7 +1250,7 @@ function openSavingsSheet() {
     const delta = state.locks.asbTransferred ? 0 : nextAsb - state.locks.asbAmount;
     const nextBuf = +(m.bufferAmount - delta).toFixed(2);
     prev.innerHTML = `
-      <span>Buffer left in CIMB</span>
+      <span>Emergency left in CIMB</span>
       <strong class="${nextBuf < 0 ? 'text-warn' : 'text-safe'}">${nextBuf < 0 ? `Short ${fmtShort(Math.abs(nextBuf))}` : fmtShort(nextBuf)}</strong>
     `;
   });
@@ -1306,7 +1306,7 @@ function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
         <div class="label-muted mb-2">Put into</div>
         <div class="pills-wrap" style="justify-content:flex-start;">
           ${[
-            { id: 'emergency', label: 'Buffer' },
+            { id: 'emergency', label: 'Emergency' },
             { id: 'asb', label: 'ASB' },
             { id: 'wallet', label: 'TnG Week' },
           ]
@@ -1349,9 +1349,9 @@ function openAdjustVaultSheet(mode = 'sync', dest = 'emergency') {
       if (Math.abs(diff) < 0.01) {
         diffBox.innerHTML = `<span>Difference</span><strong class="text-safe">RM 0.00</strong>`;
       } else if (diff > 0) {
-        diffBox.innerHTML = `<span>Buffer +${fmtRM(diff)}</span><strong class="text-safe num">${fmtRM(nextBuf)}</strong>`;
+        diffBox.innerHTML = `<span>Emergency +${fmtRM(diff)}</span><strong class="text-safe num">${fmtRM(nextBuf)}</strong>`;
       } else {
-        diffBox.innerHTML = `<span>Buffer ${fmtRM(diff)}</span><strong class="text-warn num">${nextBuf < 0 ? `Short ${fmtRM(Math.abs(nextBuf))}` : fmtRM(nextBuf)}</strong>`;
+        diffBox.innerHTML = `<span>Emergency ${fmtRM(diff)}</span><strong class="text-warn num">${nextBuf < 0 ? `Short ${fmtRM(Math.abs(nextBuf))}` : fmtRM(nextBuf)}</strong>`;
       }
     });
 
