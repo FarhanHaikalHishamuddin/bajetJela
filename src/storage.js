@@ -13,6 +13,7 @@ export const DEFAULT_BUCKETS = [
 export const WALLET_CATEGORIES = [
   { id: 'food', label: 'Food', target: 'wallet', icon: 'utensils' },
   { id: 'lifestyle', label: 'Lifestyle', target: 'wallet', icon: 'coffee' },
+  { id: 'others', label: 'Others', target: 'wallet', icon: 'tag' },
 ];
 
 export function createEmptyState() {
